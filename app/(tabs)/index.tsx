@@ -1,5 +1,4 @@
 import { router } from "expo-router";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import StudentItem from "@/components/student-item";
 import { Student } from "@/data/students";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -9,13 +8,15 @@ import { useState } from "react";
 import StudentDetail from "@/components/student-detail";
 // NEW (Week 5): read the student list from the global context
 import { useStudents } from "@/context/students-context";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+ 
 
 export default function HomeScreen() {
     // State 1: the current search query
     const [query, setQuery] = useState<string>("");
 
     // NEW (Week 5): read students directly from the global context
-    const { students } = useStudents();
+    const { students, isLoading } = useStudents();
 
     // NEW: State 2: the currently selected student (null = none selected)
     const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
@@ -38,6 +39,20 @@ export default function HomeScreen() {
             s.department.toLowerCase().includes(query.toLowerCase()) // check if department matches query
         );
     });
+    // app/(tabs)/index.tsx — handle loading state
+ 
+
+ 
+// 3) Add the guard AFTER all hooks (useState, useRef, useEffect, useMemo, useCallback)
+//    and just BEFORE the final return ( <SafeAreaView ...> ):
+if (isLoading) {
+  return (
+    <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+      <ActivityIndicator size="large" color="#0D9488" />
+    </View>
+  );
+}
+
 
     return (
         // View is the container that contains the list of students.

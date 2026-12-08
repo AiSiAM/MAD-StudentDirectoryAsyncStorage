@@ -1,14 +1,20 @@
-// components/add-student-form.tsx
 
 import { router } from "expo-router";
+import * as Location from "expo-location";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text } from "react-native";
+import {
+    ActivityIndicator,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View,
+} from "react-native";
+
 import { useStudents } from "../context/students-context";
 import { Student } from "../data/students";
 import FormField from "./form-field";
 
-// Shape of the form's own state — note skillsText is a single
-// string here; it gets split into an array only on submit.
 interface FormData {
     name: string;
     studentId: string;
@@ -24,23 +30,22 @@ interface FormErrors {
     bio?: string;
 }
 
-// Validation logic — pure function, easy to test and reason about
 function validateForm(data: FormData): FormErrors {
     const newErrors: FormErrors = {};
 
-    // Required field checks
     if (data.name.trim().length === 0) {
         newErrors.name = "Name is required.";
     } else if (data.name.trim().length < 3) {
         newErrors.name = "Name must be at least 3 characters.";
     }
 
-    // Student ID format: NN-NNNNN-N (e.g. 22-12345-1)
     const idPattern = /^\d{2}-\d{5}-\d$/;
+
     if (data.studentId.trim().length === 0) {
         newErrors.studentId = "Student ID is required.";
     } else if (!idPattern.test(data.studentId.trim())) {
-        newErrors.studentId = "Format must be NN-NNNNN-N (e.g. 22-12345-1).";
+        newErrors.studentId =
+            "Format must be NN-NNNNN-N (e.g. 22-12345-1).";
     }
 
     if (data.department.trim().length === 0) {
@@ -53,16 +58,12 @@ function validateForm(data: FormData): FormErrors {
         newErrors.bio = "Bio must be at least 10 characters.";
     }
 
-    // Skills field is optional — no validation rule
-
     return newErrors;
 }
 
 export default function AddStudentForm() {
-    // Week 5: the form dispatches to the global context directly
     const { dispatch } = useStudents();
 
-    // Combined state — all 5 text fields live together
     const [formData, setFormData] = useState<FormData>({
         name: "",
         studentId: "",
@@ -71,20 +72,47 @@ export default function AddStudentForm() {
         skillsText: "",
     });
 
-    // Separate state — unrelated to form field values
     const [errors, setErrors] = useState<FormErrors>({});
     const [isSubmitting, setIsSubmitting] = useState(false);
-
-    // Tracks which fields have been touched (blurred) by the user
     const [touched, setTouched] = useState<Record<string, boolean>>({});
-
-    // Tracks whether the user has attempted to submit the form
     const [submitAttempted, setSubmitAttempted] = useState(false);
-
-    // Boolean flag used purely to trigger the submit effect below
     const [submitTrigger, setSubmitTrigger] = useState(false);
 
-    // Generic field updater — one function handles all 5 fields
+    // Location state
+    const [city, setCity] = useState<string | null>(null);
+    const [locationLoading, setLocationLoading] = useState(false);
+
+    // Fetch current location
+    const fetchLocation = async () => {
+        try {
+            setLocationLoading(true);
+
+            const { status } =
+                await Location.requestForegroundPermissionsAsync();
+
+            if (status !== "granted") {
+                setCity("Permission denied");
+                return;
+            }
+
+            const loc = await Location.getCurrentPositionAsync({
+                accuracy: Location.Accuracy.Balanced,
+            });
+
+            const results = await Location.reverseGeocodeAsync({
+                latitude: loc.coords.latitude,
+                longitude: loc.coords.longitude,
+            });
+
+            setCity(results[0]?.city ?? "Unknown");
+        } catch (error) {
+            console.error("Location error:", error);
+            setCity("Unable to fetch location");
+        } finally {
+            setLocationLoading(false);
+        }
+    };
+
     const updateField = (field: keyof FormData, value: string) => {
         setFormData((prev) => ({ ...prev, [field]: value }));
     };
@@ -93,25 +121,20 @@ export default function AddStudentForm() {
         setTouched((prev) => ({ ...prev, [field]: true }));
     };
 
-    // A field's error is only visible if the user has touched that
-    // field, OR has attempted to submit the form.
     const getFieldError = (field: keyof FormErrors) => {
-        return touched[field] || submitAttempted ? errors[field] : undefined;
+        return touched[field] || submitAttempted
+            ? errors[field]
+            : undefined;
     };
 
-    // Re-validate automatically whenever any field changes.
-    // The dependency array [formData] means: run this effect
-    // again whenever formData is a new object (i.e. on every keystroke).
     useEffect(() => {
-        const newErrors = validateForm(formData);
-        setErrors(newErrors);
+        setErrors(validateForm(formData));
     }, [formData]);
 
-    // Derived value — not state, computed fresh every render
-    const isFormValid = Object.keys(errors).length === 0 && formData.name.length > 0 && formData.studentId.length > 0;
+    const isFormValid =
+        Object.keys(validateForm(formData)).length === 0;
 
     const handleSubmitPress = () => {
-        // Mark every field touched so any remaining errors show
         setTouched((prev) => ({
             ...prev,
             name: true,
@@ -119,6 +142,7 @@ export default function AddStudentForm() {
             department: true,
             bio: true,
         }));
+
         setSubmitAttempted(true);
 
         if (isFormValid) {
@@ -127,13 +151,9 @@ export default function AddStudentForm() {
         }
     };
 
-    // Submit effect
-    // Simulates a network request and dispatches the new student to the
-    // global context after a 1.5 second delay.
     useEffect(() => {
         if (!submitTrigger) return;
 
-        // Simulate a 1.5 second network request
         const timeoutId = setTimeout(() => {
             const newStudent: Student = {
                 id: Date.now().toString(),
@@ -145,27 +165,33 @@ export default function AddStudentForm() {
                     .split(",")
                     .map((s) => s.trim())
                     .filter((s) => s.length > 0),
-                avatarUrl: "https://i.pravatar.cc/150?u=" + Date.now(),
+                avatarUrl:
+                    "https://i.pravatar.cc/150?u=" + Date.now(),
             };
 
             setIsSubmitting(false);
             setSubmitTrigger(false);
-            dispatch({ type: "ADD_STUDENT", payload: newStudent });
+
+            dispatch({
+                type: "ADD_STUDENT",
+                payload: newStudent,
+            });
+
             router.back();
         }, 1500);
 
-        // Cleanup: if the component unmounts (user navigates away) before
-        // the timeout fires, cancel it. Without this, the callback would
-        // try to update state on an unmounted component.
-        return () => {
-            clearTimeout(timeoutId);
-        };
-    }, [submitTrigger]);
+        return () => clearTimeout(timeoutId);
+    }, [submitTrigger, formData, dispatch]);
 
     return (
         <ScrollView style={styles.container}>
-            <Text style={styles.heading}>Join the Directory</Text>
-            <Text style={styles.subheading}>Fill in your details below to add yourself to StudentDirectory.</Text>
+            <Text style={styles.heading}>
+                Join the Directory
+            </Text>
+
+            <Text style={styles.subheading}>
+                Fill in your details below to add yourself to StudentDirectory.
+            </Text>
 
             <FormField
                 label="Full Name"
@@ -195,6 +221,33 @@ export default function AddStudentForm() {
                 error={getFieldError("department")}
             />
 
+            {/* Location Field */}
+            <View style={styles.locationContainer}>
+                <Text style={styles.locationLabel}>
+                    Your Location
+                </Text>
+
+                <Pressable
+                    style={styles.locationButton}
+                    onPress={fetchLocation}
+                    disabled={locationLoading}
+                >
+                    {locationLoading ? (
+                        <ActivityIndicator color="#FFFFFF" />
+                    ) : (
+                        <Text style={styles.locationButtonText}>
+                            Use My Location
+                        </Text>
+                    )}
+                </Pressable>
+
+                {city && (
+                    <Text style={styles.locationText}>
+                        Detected city: {city}
+                    </Text>
+                )}
+            </View>
+
             <FormField
                 label="Bio"
                 value={formData.bio}
@@ -214,17 +267,70 @@ export default function AddStudentForm() {
                 autoCapitalize="none"
             />
 
-            <Pressable style={[styles.button, !isFormValid && styles.buttonDisabled]} onPress={handleSubmitPress} disabled={!isFormValid || isSubmitting}>
-                {isSubmitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.buttonText}>Join Directory</Text>}
+            <Pressable
+                style={[
+                    styles.button,
+                    !isFormValid && styles.buttonDisabled,
+                ]}
+                onPress={handleSubmitPress}
+                disabled={!isFormValid || isSubmitting}
+            >
+                {isSubmitting ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                    <Text style={styles.buttonText}>
+                        Join Directory
+                    </Text>
+                )}
             </Pressable>
         </ScrollView>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: "#FFFFFF", padding: 20 },
-    heading: { fontSize: 20, fontWeight: "800", color: "#0D1F4E", marginBottom: 4 },
-    subheading: { fontSize: 13, color: "#64748B", marginBottom: 24, lineHeight: 19 },
+    container: {
+        flex: 1,
+        backgroundColor: "#FFFFFF",
+        padding: 20,
+    },
+    heading: {
+        fontSize: 20,
+        fontWeight: "800",
+        color: "#0D1F4E",
+        marginBottom: 4,
+    },
+    subheading: {
+        fontSize: 13,
+        color: "#64748B",
+        marginBottom: 24,
+        lineHeight: 19,
+    },
+    locationContainer: {
+        marginBottom: 18,
+    },
+    locationLabel: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#334155",
+        marginBottom: 8,
+    },
+    locationButton: {
+        backgroundColor: "#0D9488",
+        borderRadius: 10,
+        paddingVertical: 12,
+        alignItems: "center",
+    },
+    locationButtonText: {
+        color: "#FFFFFF",
+        fontSize: 14,
+        fontWeight: "700",
+    },
+    locationText: {
+        marginTop: 10,
+        color: "#0D9488",
+        fontSize: 14,
+        fontWeight: "600",
+    },
     button: {
         backgroundColor: "#0D9488",
         borderRadius: 12,
